@@ -1,0 +1,11 @@
+{
+  "sessions": [
+    {
+      "case_id": "CLM-001",
+      "session_id": "replace-with-agentcore-session-id",
+      "start_time": "2026-08-31T00:00:00Z",
+      "end_time": "2026-08-31T00:05:00Z"
+    }
+  ]
+}
+

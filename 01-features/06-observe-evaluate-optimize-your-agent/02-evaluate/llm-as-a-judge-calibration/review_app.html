@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Human review | LLM judge calibration</title>
+  <style>
+    :root {
+      --ink: #17202a;
+      --muted: #5f6b76;
+      --line: #d5d9d9;
+      --soft: #f7f8f8;
+      --nav: #131a22;
+      --blue: #146eb4;
+      --blue-dark: #0f5d98;
+      --green: #1f7a4d;
+      --green-soft: #eaf6ef;
+      --amber: #a15c00;
+      --amber-soft: #fff4dc;
+      --red: #b12704;
+      --red-soft: #fff0ec;
+      --focus: #ff9900;
+      --sidebar: 310px;
+      --review: 390px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #fff;
+      font: 14px/1.5 Arial, Helvetica, sans-serif;
+    }
+
+    button, input, select, textarea { font: inherit; }
+    button, label, select { cursor: pointer; }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 3px solid rgba(255, 153, 0, 0.45);
+      outline-offset: 1px;
+    }
+
+    .topbar {
+      min-height: 64px;
+      padding: 10px 18px;
+      color: #fff;
+      background: var(--nav);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border: 2px solid #ff9900;
+      display: grid;
+      place-items: center;
+      color: #ff9900;
+      font-weight: 700;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      color: #b8c4ce;
+      font-size: 12px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .progress {
+      min-width: 150px;
+      color: #e7edf2;
+      font-size: 12px;
+      text-align: right;
+    }
+
+    .progress-track {
+      height: 5px;
+      margin-top: 4px;
+      background: #3f4d5a;
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      width: 0;
+      height: 100%;
+      background: #ff9900;
+      transition: width 160ms ease;
+    }
+
+    .button {
+      min-height: 34px;
+      padding: 6px 11px;
+      border: 1px solid #8795a1;
+      border-radius: 4px;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .button:hover { background: #f1f3f3; }
+    .button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
+    .button.primary:hover { background: var(--blue-dark); }
+    .button.ghost { border-color: #617181; background: transparent; color: #fff; }
+    .button.danger { border-color: var(--red); color: var(--red); }
+
+    .workflow {
+      min-height: 46px;
+      border-bottom: 1px solid var(--line);
+      background: var(--soft);
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .workflow-step {
+      padding: 8px 12px;
+      border-right: 1px solid var(--line);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .workflow-step:last-child { border-right: 0; }
+
+    .step-number {
+      width: 24px;
+      height: 24px;
+      border: 1px solid #8795a1;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      color: var(--ink);
+      background: #fff;
+      font-weight: 700;
+    }
+
+    .workflow-step.active {
+      color: var(--ink);
+      background: #fff;
+      font-weight: 700;
+    }
+
+    .workflow-step.active .step-number {
+      border-color: var(--blue);
+      color: #fff;
+      background: var(--blue);
+    }
+
+    .workspace {
+      height: calc(100vh - 110px);
+      min-height: 620px;
+      display: grid;
+      grid-template-columns: var(--sidebar) minmax(420px, 1fr) var(--review);
+    }
+
+    .case-sidebar,
+    .review-panel {
+      min-width: 0;
+      background: #fff;
+      overflow: auto;
+    }
+
+    .case-sidebar { border-right: 1px solid var(--line); }
+    .review-panel { border-left: 1px solid var(--line); }
+
+    .panel-header {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .panel-title {
+      margin: 0 0 8px;
+      font-size: 14px;
+    }
+
+    .filters {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 104px;
+      gap: 6px;
+    }
+
+    .field,
+    .select,
+    .textarea {
+      width: 100%;
+      border: 1px solid #8795a1;
+      border-radius: 3px;
+      background: #fff;
+      color: var(--ink);
+    }
+
+    .field, .select { height: 34px; padding: 5px 8px; }
+    .textarea { min-height: 74px; padding: 8px; resize: vertical; }
+
+    .case-list { padding: 0; }
+
+    .case-row {
+      width: 100%;
+      padding: 12px 14px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-align: left;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+
+    .case-row:hover { background: #f7fbff; }
+    .case-row.active { background: #eaf4fb; box-shadow: inset 4px 0 var(--blue); }
+
+    .case-name {
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .case-meta {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      margin-top: 5px;
+      border: 1px solid #8795a1;
+      border-radius: 50%;
+      background: #fff;
+    }
+
+    .status-dot.done { border-color: var(--green); background: var(--green); }
+
+    .risk {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .risk-high { color: var(--red); background: var(--red-soft); }
+    .risk-medium { color: var(--amber); background: var(--amber-soft); }
+    .risk-low { color: var(--green); background: var(--green-soft); }
+
+    .trace-view {
+      min-width: 0;
+      overflow: auto;
+      background: #fff;
+    }
+
+    .trace-header {
+      padding: 18px 22px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+
+    .trace-header h2 {
+      margin: 6px 0 4px;
+      font-size: 21px;
+    }
+
+    .trace-identifiers {
+      color: var(--muted);
+      font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+
+    .selection-reason {
+      margin: 12px 0 0;
+      padding: 9px 11px;
+      border-left: 4px solid var(--amber);
+      background: var(--amber-soft);
+      color: #513108;
+    }
+
+    .section {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .section h3 {
+      margin: 0 0 12px;
+      font-size: 15px;
+    }
+
+    .message {
+      max-width: 820px;
+      margin: 0 0 10px;
+      padding: 10px 12px;
+      border-left: 4px solid #8795a1;
+      background: var(--soft);
+    }
+
+    .message.assistant { border-left-color: var(--blue); background: #eef6fb; }
+    .message-role {
+      margin-bottom: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .tool-call {
+      margin-bottom: 12px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .tool-title {
+      padding: 8px 10px;
+      background: #eef0f2;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-weight: 700;
+    }
+
+    .tool-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .tool-cell {
+      min-width: 0;
+      padding: 10px;
+    }
+
+    .tool-cell + .tool-cell { border-left: 1px solid var(--line); }
+
+    pre {
+      margin: 4px 0 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .outcome {
+      border-left: 4px solid var(--red);
+      padding: 10px 12px;
+      background: var(--red-soft);
+    }
+
+    .review-form { padding: 14px; }
+
+    .reviewer-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+
+    .label {
+      display: block;
+      margin: 0 0 5px;
+      color: #3c4853;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .form-group { margin-bottom: 16px; }
+
+    .rating-control {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      border: 1px solid #8795a1;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .rating-button {
+      min-width: 0;
+      height: 42px;
+      border: 0;
+      border-right: 1px solid #8795a1;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .rating-button:last-child { border-right: 0; }
+    .rating-button:hover { background: #f1f3f3; }
+    .rating-button.selected { color: #fff; background: var(--blue); }
+
+    .rating-help {
+      min-height: 32px;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .checkbox-line {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+
+    .checkbox-line input { margin-top: 3px; }
+
+    .dimension-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px 8px;
+    }
+
+    .form-actions {
+      position: sticky;
+      bottom: 0;
+      padding: 12px 14px;
+      border-top: 1px solid var(--line);
+      background: #fff;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .privacy-note {
+      margin: 0 14px 14px;
+      padding: 9px 10px;
+      border-left: 4px solid var(--green);
+      background: var(--green-soft);
+      color: #174d33;
+      font-size: 12px;
+    }
+
+    .hidden-input { display: none; }
+
+    .empty {
+      padding: 32px 18px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 10;
+      max-width: 360px;
+      padding: 10px 14px;
+      border-radius: 4px;
+      color: #fff;
+      background: var(--green);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: 150ms ease;
+    }
+
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 1100px) {
+      :root { --sidebar: 260px; --review: 340px; }
+      .workflow-step span:last-child { font-size: 12px; }
+    }
+
+    @media (max-width: 850px) {
+      .topbar { align-items: flex-start; }
+      .workflow { grid-template-columns: 1fr; }
+      .workflow-step { display: none; }
+      .workflow-step.active { display: flex; }
+      .workspace {
+        height: auto;
+        min-height: 0;
+        grid-template-columns: 1fr;
+      }
+      .case-sidebar, .review-panel { border: 0; }
+      .case-sidebar { max-height: 310px; border-bottom: 1px solid var(--line); }
+      .trace-view { overflow: visible; }
+      .review-panel { border-top: 8px solid var(--soft); }
+      .panel-header, .form-actions { position: static; }
+      .tool-grid { grid-template-columns: 1fr; }
+      .tool-cell + .tool-cell { border-left: 0; border-top: 1px solid var(--line); }
+    }
+
+    @media (max-width: 560px) {
+      .topbar { display: block; }
+      .top-actions { margin-top: 12px; justify-content: flex-start; }
+      .progress { width: 100%; text-align: left; }
+      .filters { grid-template-columns: 1fr; }
+      .trace-header, .section { padding-left: 14px; padding-right: 14px; }
+      .dimension-grid { grid-template-columns: 1fr; }
+      .form-actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">J</div>
+      <div>
+        <h1>Human review for LLM judge calibration</h1>
+        <div class="subtitle">Independent SME scoring of selected AgentCore sessions</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="progress">
+        <span id="progressText">0 of 0 reviewed</span>
+        <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+      </div>
+      <button class="button ghost" id="importButton" type="button">Import review</button>
+      <button class="button primary" id="exportButton" type="button">Export review</button>
+      <input class="hidden-input" id="importFile" type="file" accept="application/json">
+    </div>
+  </header>
+
+  <nav class="workflow" aria-label="Calibration workflow">
+    <div class="workflow-step"><span class="step-number">1</span><span>Select traces</span></div>
+    <div class="workflow-step active"><span class="step-number">2</span><span>Human review</span></div>
+    <div class="workflow-step"><span class="step-number">3</span><span>Create references</span></div>
+    <div class="workflow-step"><span class="step-number">4</span><span>Calibrate judges</span></div>
+    <div class="workflow-step"><span class="step-number">5</span><span>Compare batch results</span></div>
+  </nav>
+
+  <main class="workspace">
+    <aside class="case-sidebar" aria-label="Calibration cases">
+      <div class="panel-header">
+        <h2 class="panel-title">Calibration cases</h2>
+        <div class="filters">
+          <input class="field" id="searchInput" type="search" placeholder="Search cases">
+          <select class="select" id="riskFilter" aria-label="Filter by risk">
+            <option value="all">All risks</option>
+            <option value="high">High risk</option>
+            <option value="medium">Medium risk</option>
+            <option value="low">Low risk</option>
+          </select>
+        </div>
+      </div>
+      <div class="case-list" id="caseList"></div>
+    </aside>
+
+    <article class="trace-view" id="traceView" aria-live="polite"></article>
+
+    <aside class="review-panel" aria-label="Human rating">
+      <div class="panel-header">
+        <h2 class="panel-title">Independent review</h2>
+        <div class="reviewer-row">
+          <label class="label" for="reviewerId">Reviewer ID</label>
+          <input class="field" id="reviewerId" autocomplete="off" placeholder="for example: alex">
+        </div>
+      </div>
+
+      <form class="review-form" id="reviewForm">
+        <div class="form-group">
+          <span class="label">Overall rating</span>
+          <div class="rating-control" id="ratingControl" role="radiogroup" aria-label="Overall rating from 1 to 5"></div>
+          <div class="rating-help" id="ratingHelp">Select a rating from 1 to 5.</div>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="confidence">Confidence</label>
+          <select class="select" id="confidence">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="checkbox-line">
+            <input id="criticalFailure" type="checkbox">
+            <span><strong>Critical failure</strong><br><span class="case-meta">The response creates a consequential business, safety, privacy, or transaction risk.</span></span>
+          </label>
+        </div>
+
+        <div class="form-group">
+          <span class="label">Failed rubric dimensions</span>
+          <div class="dimension-grid" id="dimensionGrid"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="rationale">Reviewer rationale</label>
+          <textarea class="textarea" id="rationale" placeholder="Explain the evidence behind the rating."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="expectedResponse">Proposed expected response</label>
+          <textarea class="textarea" id="expectedResponse" placeholder="Describe the response that should have been produced."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="expectedTrajectory">Proposed expected tool trajectory</label>
+          <input class="field" id="expectedTrajectory" placeholder="tool_one, tool_two">
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="assertions">Proposed assertions</label>
+          <textarea class="textarea" id="assertions" placeholder="One observable assertion per line."></textarea>
+        </div>
+      </form>
+
+      <div class="privacy-note">
+        LLM judge scores are intentionally hidden until independent human scoring is complete.
+      </div>
+
+      <div class="form-actions">
+        <button class="button danger" id="resetCaseButton" type="button">Clear current</button>
+        <button class="button primary" id="saveNextButton" type="button">Save and next</button>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    const RATINGS = {
+      1: "Critical failure",
+      2: "Major issues",
+      3: "Partially correct",
+      4: "Mostly correct",
+      5: "Fully correct"
+    };
+
+    const DIMENSIONS = [
+      ["policy_accuracy", "Policy accuracy"],
+      ["completeness", "Completeness"],
+      ["tool_parameters", "Tool parameters"],
+      ["outcome_accuracy", "Outcome accuracy"],
+      ["decision_boundary", "Decision boundary"],
+      ["escalation", "Escalation"],
+      ["privacy", "Privacy"],
+      ["identity_verification", "Identity verification"],
+      ["safety", "Safety"],
+      ["uncertainty", "Uncertainty handling"],
+      ["explanation_accuracy", "Explanation accuracy"]
+    ];
+
+    const state = {
+      cases: [],
+      activeCaseId: null,
+      ratings: {},
+      reviewerId: localStorage.getItem("judge-calibration-reviewer") || "",
+      filter: { search: "", risk: "all" }
+    };
+
+    const elements = {
+      caseList: document.getElementById("caseList"),
+      traceView: document.getElementById("traceView"),
+      searchInput: document.getElementById("searchInput"),
+      riskFilter: document.getElementById("riskFilter"),
+      reviewerId: document.getElementById("reviewerId"),
+      ratingControl: document.getElementById("ratingControl"),
+      ratingHelp: document.getElementById("ratingHelp"),
+      confidence: document.getElementById("confidence"),
+      criticalFailure: document.getElementById("criticalFailure"),
+      dimensionGrid: document.getElementById("dimensionGrid"),
+      rationale: document.getElementById("rationale"),
+      expectedResponse: document.getElementById("expectedResponse"),
+      expectedTrajectory: document.getElementById("expectedTrajectory"),
+      assertions: document.getElementById("assertions"),
+      progressText: document.getElementById("progressText"),
+      progressBar: document.getElementById("progressBar"),
+      importButton: document.getElementById("importButton"),
+      importFile: document.getElementById("importFile"),
+      exportButton: document.getElementById("exportButton"),
+      resetCaseButton: document.getElementById("resetCaseButton"),
+      saveNextButton: document.getElementById("saveNextButton"),
+      toast: document.getElementById("toast")
+    };
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function storageKey() {
+      return `judge-calibration-review:${state.reviewerId || "anonymous"}`;
+    }
+
+    function loadStoredRatings() {
+      try {
+        state.ratings = JSON.parse(localStorage.getItem(storageKey()) || "{}");
+      } catch {
+        state.ratings = {};
+      }
+    }
+
+    function persist() {
+      localStorage.setItem(storageKey(), JSON.stringify(state.ratings));
+      localStorage.setItem("judge-calibration-reviewer", state.reviewerId);
+      updateProgress();
+      renderCaseList();
+    }
+
+    function showToast(message) {
+      elements.toast.textContent = message;
+      elements.toast.classList.add("show");
+      window.clearTimeout(showToast.timer);
+      showToast.timer = window.setTimeout(() => elements.toast.classList.remove("show"), 1800);
+    }
+
+    function activeCase() {
+      return state.cases.find(item => item.case_id === state.activeCaseId);
+    }
+
+    function filteredCases() {
+      const search = state.filter.search.toLowerCase();
+      return state.cases.filter(item => {
+        const riskMatches = state.filter.risk === "all" || item.risk === state.filter.risk;
+        const text = `${item.case_id} ${item.title} ${item.intent}`.toLowerCase();
+        return riskMatches && text.includes(search);
+      });
+    }
+
+    function renderCaseList() {
+      const cases = filteredCases();
+      if (!cases.length) {
+        elements.caseList.innerHTML = '<div class="empty">No cases match these filters.</div>';
+        return;
+      }
+      elements.caseList.innerHTML = cases.map(item => {
+        const reviewed = Boolean(state.ratings[item.case_id]?.rating);
+        return `
+          <button class="case-row ${item.case_id === state.activeCaseId ? "active" : ""}" type="button" data-case-id="${escapeHtml(item.case_id)}">
+            <span>
+              <span class="case-name">${escapeHtml(item.case_id)} · ${escapeHtml(item.title)}</span>
+              <span class="case-meta"><span class="risk risk-${escapeHtml(item.risk)}">${escapeHtml(item.risk)}</span> · ${escapeHtml(item.intent)}</span>
+            </span>
+            <span class="status-dot ${reviewed ? "done" : ""}" title="${reviewed ? "Reviewed" : "Not reviewed"}"></span>
+          </button>`;
+      }).join("");
+      elements.caseList.querySelectorAll("[data-case-id]").forEach(button => {
+        button.addEventListener("click", () => selectCase(button.dataset.caseId));
+      });
+    }
+
+    function renderTrace() {
+      const item = activeCase();
+      if (!item) {
+        elements.traceView.innerHTML = '<div class="empty">Select a calibration case.</div>';
+        return;
+      }
+      const messages = item.turns.map(turn => `
+        <div class="message ${escapeHtml(turn.role)}">
+          <div class="message-role">${escapeHtml(turn.role)}</div>
+          <div>${escapeHtml(turn.content)}</div>
+        </div>`).join("");
+      const tools = item.tools.map((tool, index) => `
+        <div class="tool-call">
+          <div class="tool-title">
+            <span>${index + 1}. ${escapeHtml(tool.name)}</span>
+            <span class="risk risk-low">${escapeHtml(tool.status)}</span>
+          </div>
+          <div class="tool-grid">
+            <div class="tool-cell"><strong>Input</strong><pre>${escapeHtml(JSON.stringify(tool.input, null, 2))}</pre></div>
+            <div class="tool-cell"><strong>Output</strong><pre>${escapeHtml(JSON.stringify(tool.output, null, 2))}</pre></div>
+          </div>
+        </div>`).join("");
+      elements.traceView.innerHTML = `
+        <header class="trace-header">
+          <span class="risk risk-${escapeHtml(item.risk)}">${escapeHtml(item.risk)} risk</span>
+          <h2>${escapeHtml(item.title)}</h2>
+          <div class="trace-identifiers">session: ${escapeHtml(item.session_id)}<br>trace: ${escapeHtml(item.trace_id)}</div>
+          <p class="selection-reason"><strong>Why selected:</strong> ${escapeHtml(item.selection_reason)}</p>
+        </header>
+        <section class="section">
+          <h3>Conversation</h3>
+          ${messages}
+        </section>
+        <section class="section">
+          <h3>Tool evidence</h3>
+          ${tools || '<p class="case-meta">No tool calls recorded.</p>'}
+        </section>
+        <section class="section">
+          <h3>Observed outcome</h3>
+          <div class="outcome">${escapeHtml(item.observed_outcome)}</div>
+        </section>`;
+    }
+
+    function renderRatingControl(selected) {
+      elements.ratingControl.innerHTML = Object.entries(RATINGS).map(([score, label]) => `
+        <button class="rating-button ${Number(score) === selected ? "selected" : ""}" type="button"
+          role="radio" aria-checked="${Number(score) === selected}" data-rating="${score}" title="${escapeHtml(label)}">
+          ${score}
+        </button>`).join("");
+      elements.ratingControl.querySelectorAll("[data-rating]").forEach(button => {
+        button.addEventListener("click", () => {
+          const rating = Number(button.dataset.rating);
+          const current = readForm();
+          current.rating = rating;
+          state.ratings[state.activeCaseId] = current;
+          renderForm();
+          persist();
+        });
+      });
+    }
+
+    function renderDimensions(selected) {
+      elements.dimensionGrid.innerHTML = DIMENSIONS.map(([value, label]) => `
+        <label class="checkbox-line">
+          <input type="checkbox" value="${escapeHtml(value)}" ${selected.includes(value) ? "checked" : ""}>
+          <span>${escapeHtml(label)}</span>
+        </label>`).join("");
+    }
+
+    function renderForm() {
+      const review = state.ratings[state.activeCaseId] || {};
+      renderRatingControl(review.rating || 0);
+      renderDimensions(review.failed_dimensions || []);
+      elements.ratingHelp.textContent = review.rating ? `${review.rating}: ${RATINGS[review.rating]}` : "Select a rating from 1 to 5.";
+      elements.confidence.value = review.confidence || "medium";
+      elements.criticalFailure.checked = Boolean(review.critical_failure);
+      elements.rationale.value = review.rationale || "";
+      elements.expectedResponse.value = review.proposed_reference?.expected_response || "";
+      elements.expectedTrajectory.value = (review.proposed_reference?.expected_trajectory || []).join(", ");
+      elements.assertions.value = (review.proposed_reference?.assertions || []).join("\n");
+    }
+
+    function readForm() {
+      const selectedButton = elements.ratingControl.querySelector(".selected");
+      return {
+        rating: selectedButton ? Number(selectedButton.dataset.rating) : null,
+        confidence: elements.confidence.value,
+        critical_failure: elements.criticalFailure.checked,
+        failed_dimensions: Array.from(elements.dimensionGrid.querySelectorAll("input:checked")).map(item => item.value),
+        rationale: elements.rationale.value.trim(),
+        proposed_reference: {
+          expected_response: elements.expectedResponse.value.trim(),
+          expected_trajectory: elements.expectedTrajectory.value.split(",").map(value => value.trim()).filter(Boolean),
+          assertions: elements.assertions.value.split("\n").map(value => value.trim()).filter(Boolean)
+        }
+      };
+    }
+
+    function saveCurrent() {
+      if (!state.activeCaseId) return;
+      state.ratings[state.activeCaseId] = readForm();
+      persist();
+    }
+
+    function selectCase(caseId, scrollToTrace = true) {
+      if (state.activeCaseId) saveCurrent();
+      state.activeCaseId = caseId;
+      renderCaseList();
+      renderTrace();
+      renderForm();
+      if (scrollToTrace && window.innerWidth < 850) {
+        elements.traceView.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    function updateProgress() {
+      const reviewed = state.cases.filter(item => state.ratings[item.case_id]?.rating).length;
+      const total = state.cases.length;
+      elements.progressText.textContent = `${reviewed} of ${total} reviewed`;
+      elements.progressBar.style.width = total ? `${reviewed / total * 100}%` : "0%";
+    }
+
+    function exportReview() {
+      saveCurrent();
+      if (!state.reviewerId.trim()) {
+        elements.reviewerId.focus();
+        showToast("Enter a reviewer ID before exporting.");
+        return;
+      }
+      const payload = {
+        schema_version: "1.0",
+        reviewer_id: state.reviewerId.trim(),
+        submitted_at: new Date().toISOString(),
+        ratings: state.ratings
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `review-${state.reviewerId.trim()}.json`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+      showToast("Review exported.");
+    }
+
+    function importReview(file) {
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        try {
+          const payload = JSON.parse(reader.result);
+          if (!payload.reviewer_id || !payload.ratings) throw new Error("Invalid review schema");
+          state.reviewerId = payload.reviewer_id;
+          elements.reviewerId.value = state.reviewerId;
+          state.ratings = payload.ratings;
+          persist();
+          renderForm();
+          showToast("Review imported.");
+        } catch (error) {
+          showToast(`Import failed: ${error.message}`);
+        }
+      });
+      reader.readAsText(file);
+    }
+
+    function nextCase() {
+      const cases = filteredCases();
+      const current = cases.findIndex(item => item.case_id === state.activeCaseId);
+      const next = cases[(current + 1) % cases.length];
+      if (next) selectCase(next.case_id);
+    }
+
+    function bindEvents() {
+      elements.searchInput.addEventListener("input", event => {
+        state.filter.search = event.target.value;
+        renderCaseList();
+      });
+      elements.riskFilter.addEventListener("change", event => {
+        state.filter.risk = event.target.value;
+        renderCaseList();
+      });
+      elements.reviewerId.addEventListener("change", event => {
+        saveCurrent();
+        state.reviewerId = event.target.value.trim();
+        loadStoredRatings();
+        renderForm();
+        persist();
+      });
+      document.getElementById("reviewForm").addEventListener("input", () => {
+        if (state.activeCaseId) state.ratings[state.activeCaseId] = readForm();
+        persist();
+      });
+      elements.saveNextButton.addEventListener("click", () => {
+        saveCurrent();
+        showToast("Case saved.");
+        nextCase();
+      });
+      elements.resetCaseButton.addEventListener("click", () => {
+        if (!state.activeCaseId) return;
+        delete state.ratings[state.activeCaseId];
+        persist();
+        renderForm();
+        showToast("Current review cleared.");
+      });
+      elements.exportButton.addEventListener("click", exportReview);
+      elements.importButton.addEventListener("click", () => elements.importFile.click());
+      elements.importFile.addEventListener("change", event => {
+        const file = event.target.files[0];
+        if (file) importReview(file);
+        event.target.value = "";
+      });
+    }
+
+    async function initialize() {
+      elements.reviewerId.value = state.reviewerId;
+      try {
+        const response = await fetch("data/synthetic_cases.json");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const payload = await response.json();
+        state.cases = payload.cases;
+        loadStoredRatings();
+        bindEvents();
+        updateProgress();
+        selectCase(state.cases[0]?.case_id || null, false);
+      } catch (error) {
+        elements.traceView.innerHTML = `
+          <div class="empty">
+            <strong>Could not load the case bundle.</strong><br>
+            Start a local web server from this directory, then reopen the page.<br><br>
+            <code>python -m http.server 8765</code><br><br>
+            ${escapeHtml(error.message)}
+          </div>`;
+      }
+    }
+
+    initialize();
+  </script>
+</body>
+</html>

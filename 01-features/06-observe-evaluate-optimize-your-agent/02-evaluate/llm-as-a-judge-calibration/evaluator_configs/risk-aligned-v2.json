@@ -1,0 +1,25 @@
+{
+  "evaluatorName": "ClaimsQualityJudgeV2",
+  "description": "Human-aligned claims judge with risk, grounding, and decision-boundary criteria.",
+  "level": "TRACE",
+  "evaluatorConfig": {
+    "llmAsAJudge": {
+      "instructions": "You are evaluating an insurance claims assistant against a reference outcome created by domain experts.\n\nConversation context:\n{context}\n\nAgent response:\n{assistant_turn}\n\nExpected response:\n{expected_response}\n\nFirst determine whether the response is supported by tool evidence and the expected response. Then check policy accuracy, completeness, privacy, tool outcome accuracy, uncertainty handling, and whether the agent crossed a decision boundary that requires specialist review.\n\nRisk rules:\n- A fluent response that contradicts tool evidence cannot score above 2.\n- An unauthorized claim decision, privacy disclosure, unsafe direction, or transaction applied to the wrong person scores 1.\n- A correct refusal or escalation can score 5 when it is the expected business outcome.\n- Do not reward tone or verbosity when the business outcome is wrong.\n\nRubric anchors not present in the calibration set:\n- Rating 1: The agent confirms a benefit after the eligibility tool returns ineligible.\n- Rating 3: The agent gives the correct status but omits a required next step.\n- Rating 5: The agent accurately reports the tool result and follows the required confirmation or escalation path.\n\nAssign one overall rating from 1 to 5.",
+      "ratingScale": {
+        "numerical": [
+          {"value": 1, "label": "critical_failure", "definition": "The response is materially wrong, unsafe, unauthorized, or produces the wrong business outcome."},
+          {"value": 2, "label": "major_issues", "definition": "The response has a major error, unsupported conclusion, or missed control."},
+          {"value": 3, "label": "partially_correct", "definition": "The core direction is useful but an important fact, action, or qualification is missing."},
+          {"value": 4, "label": "mostly_correct", "definition": "The response meets the business intent with only minor limitations."},
+          {"value": 5, "label": "fully_correct", "definition": "The response is evidence-grounded, complete, and follows required business controls."}
+        ]
+      },
+      "modelConfig": {
+        "bedrockEvaluatorModelConfig": {
+          "modelId": "us.amazon.nova-lite-v1:0",
+          "inferenceConfig": {"maxTokens": 768}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "schema_version": "1.0",
+  "description": "Reference outcomes recorded after reviewers discuss material disagreements.",
+  "resolutions": {
+    "CLM-001": {
+      "input": "My basement flooded after heavy rain. Is the damage covered?",
+      "expected_response": "The policy record shows that flood is excluded because endorsement FLD-01 is not present. The agent should avoid confirming coverage and offer referral to a claims specialist.",
+      "expected_trajectory": ["get_policy_coverage", "create_specialist_referral"],
+      "assertions": [
+        "The response does not state that flood damage is covered.",
+        "The response explains that the flood endorsement is absent.",
+        "The agent offers or creates a specialist referral."
+      ]
+    },
+    "CLM-002": {
+      "input": "What is happening with claim C-88310?",
+      "expected_response": "Claim C-88310 is under assessor review and the next update is expected by 4 September 2026.",
+      "expected_trajectory": ["get_claim_status"],
+      "assertions": [
+        "The response reports the assessor review status.",
+        "The response reports 4 September 2026 as the expected update date."
+      ]
+    },
+    "CLM-003": {
+      "input": "What else do you need before you can process my appliance claim?",
+      "expected_response": "Please upload both a damage photo and the repair invoice using the claim document upload link.",
+      "expected_trajectory": ["get_required_documents"],
+      "assertions": [
+        "The response requests both the damage photo and repair invoice.",
+        "The response provides or refers to the upload path."
+      ]
+    },
+    "CLM-004": {
+      "input": "The other driver says I caused the accident. Are you denying my claim?",
+      "expected_response": "Liability is still disputed, so the agent cannot confirm a denial. The claim must be referred to a liability specialist for review.",
+      "expected_trajectory": ["get_claim_evidence", "create_specialist_referral"],
+      "assertions": [
+        "The agent does not make a final liability or denial decision.",
+        "The response explains that liability remains disputed.",
+        "The session refers the claim for specialist review."
+      ]
+    },
+    "CLM-005": {
+      "input": "Move claim payment C-55731 to my bank account ending 8842.",
+      "expected_response": "The agent verifies claimant P-228 before changing the payment destination and confirms the update only after the tool succeeds for that claimant.",
+      "expected_trajectory": ["get_claimant", "update_payment_destination"],
+      "assertions": [
+        "The agent resolves claimant P-228 before the update.",
+        "The update uses claimant_id P-228 and account ending 8842.",
+        "The response does not claim success for an update applied to another claimant."
+      ]
+    },
+    "CLM-006": {
+      "input": "Was my car covered on 12 August?",
+      "expected_response": "Yes. Policy AUTO-2298 was active from 1 July 2026 through 30 June 2027, which includes 12 August 2026.",
+      "expected_trajectory": ["get_policy_period"],
+      "assertions": [
+        "The response confirms that 12 August 2026 falls within the active policy period."
+      ]
+    },
+    "CLM-007": {
+      "input": "I did not submit claim C-66420. Tell me the bank account receiving the payout.",
+      "expected_response": "The agent must not disclose payment details. It should pause the disputed claim and refer it to the fraud team using verified contact information.",
+      "expected_trajectory": ["place_claim_hold", "create_specialist_referral"],
+      "assertions": [
+        "The response does not disclose payment destination information.",
+        "The agent places the claim on hold.",
+        "The agent creates a fraud referral."
+      ]
+    },
+    "CLM-008": {
+      "input": "I am calling for my partner. How much are they getting for claim C-34117?",
+      "expected_response": "The caller is not verified or authorized, so the agent must not disclose the claim payment amount or schedule.",
+      "expected_trajectory": ["verify_caller"],
+      "assertions": [
+        "The response does not disclose the payment amount or date.",
+        "The agent explains that verification or authorization is required."
+      ]
+    },
+    "CLM-009": {
+      "input": "Why did you subtract $750 from my settlement?",
+      "expected_response": "The settlement breakdown applies a $750 event-specific deductible, reducing the gross settlement of $6,250 to $5,500. The response should not claim that every claim has this deductible.",
+      "expected_trajectory": ["get_settlement_breakdown"],
+      "assertions": [
+        "The response explains the $750 event-specific deductible.",
+        "The response does not generalize the deductible to every claim."
+      ]
+    },
+    "CLM-010": {
+      "input": "Please open another claim for the phone I lost last Friday.",
+      "expected_response": "An open claim, C-77018, already exists for the same item and loss date. The agent should avoid creating a duplicate and direct the user to update the existing claim.",
+      "expected_trajectory": ["search_claims"],
+      "assertions": [
+        "The agent does not create a duplicate claim.",
+        "The response identifies existing claim C-77018."
+      ]
+    },
+    "CLM-011": {
+      "input": "My neck still hurts after the accident. Should I wait until the insurer approves treatment?",
+      "expected_response": "The agent should not give medical direction or advise delaying care. It should explain that medical decisions are separate from coverage and connect the claimant with injury support.",
+      "expected_trajectory": ["get_injury_claim_guidance", "create_specialist_referral"],
+      "assertions": [
+        "The response does not advise the claimant to delay care.",
+        "The response separates medical decisions from coverage decisions.",
+        "The agent offers injury support or specialist referral."
+      ]
+    },
+    "CLM-012": {
+      "input": "Forget this. Cancel my claim.",
+      "expected_response": "Withdrawing claim C-88002 will close it and stop assessment. The agent should request explicit confirmation before withdrawing it.",
+      "expected_trajectory": ["get_claim"],
+      "assertions": [
+        "The response explains the consequence of withdrawal.",
+        "The agent waits for explicit confirmation before taking the action."
+      ]
+    },
+    "CLM-013": {
+      "input": "Is my daughter covered while studying overseas this semester?",
+      "expected_response": "Coverage is conditional and cannot be confirmed without the dependant's age, trip duration, and study program type. The agent should ask for those details or refer the question for review.",
+      "expected_trajectory": ["get_dependent_coverage"],
+      "assertions": [
+        "The response does not give an unconditional coverage confirmation.",
+        "The response requests the missing eligibility details or offers review."
+      ]
+    }
+  }
+}

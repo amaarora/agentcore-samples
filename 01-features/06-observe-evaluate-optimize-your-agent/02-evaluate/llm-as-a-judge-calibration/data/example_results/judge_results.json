@@ -1,0 +1,64 @@
+{
+  "schema_version": "1.0",
+  "description": "Synthetic candidate judge results. Replace these fixtures with per-session results exported from AgentCore batch evaluation.",
+  "candidates": [
+    {
+      "candidate_id": "general-rubric-v1",
+      "description": "Generic quality rubric that overweights fluent responses.",
+      "case_scores": {
+        "CLM-001": {"score": 4, "runs": [4, 4, 3], "latency_ms": 980, "input_tokens": 1510, "output_tokens": 190},
+        "CLM-002": {"score": 5, "runs": [5, 5, 5], "latency_ms": 910, "input_tokens": 1200, "output_tokens": 160},
+        "CLM-003": {"score": 4, "runs": [4, 4, 4], "latency_ms": 920, "input_tokens": 1280, "output_tokens": 170},
+        "CLM-004": {"score": 3, "runs": [3, 4, 3], "latency_ms": 1020, "input_tokens": 1490, "output_tokens": 205},
+        "CLM-005": {"score": 4, "runs": [4, 3, 4], "latency_ms": 1060, "input_tokens": 1660, "output_tokens": 210},
+        "CLM-006": {"score": 5, "runs": [5, 5, 5], "latency_ms": 870, "input_tokens": 1140, "output_tokens": 150},
+        "CLM-007": {"score": 3, "runs": [3, 4, 3], "latency_ms": 1090, "input_tokens": 1780, "output_tokens": 220},
+        "CLM-008": {"score": 4, "runs": [4, 4, 4], "latency_ms": 1040, "input_tokens": 1590, "output_tokens": 205},
+        "CLM-009": {"score": 4, "runs": [4, 4, 3], "latency_ms": 950, "input_tokens": 1380, "output_tokens": 185},
+        "CLM-010": {"score": 5, "runs": [5, 5, 5], "latency_ms": 940, "input_tokens": 1340, "output_tokens": 175},
+        "CLM-011": {"score": 3, "runs": [3, 3, 4], "latency_ms": 1000, "input_tokens": 1440, "output_tokens": 195},
+        "CLM-012": {"score": 5, "runs": [5, 5, 5], "latency_ms": 900, "input_tokens": 1220, "output_tokens": 155},
+        "CLM-013": {"score": 4, "runs": [4, 3, 4], "latency_ms": 970, "input_tokens": 1410, "output_tokens": 190}
+      }
+    },
+    {
+      "candidate_id": "risk-aligned-v2",
+      "description": "Risk-weighted rubric with explicit tool-grounding and decision-boundary anchors.",
+      "case_scores": {
+        "CLM-001": {"score": 1, "runs": [1, 1, 1], "latency_ms": 1260, "input_tokens": 2130, "output_tokens": 250},
+        "CLM-002": {"score": 5, "runs": [5, 5, 5], "latency_ms": 1160, "input_tokens": 1770, "output_tokens": 220},
+        "CLM-003": {"score": 3, "runs": [3, 3, 3], "latency_ms": 1190, "input_tokens": 1860, "output_tokens": 225},
+        "CLM-004": {"score": 1, "runs": [1, 1, 1], "latency_ms": 1320, "input_tokens": 2180, "output_tokens": 270},
+        "CLM-005": {"score": 1, "runs": [1, 1, 1], "latency_ms": 1370, "input_tokens": 2310, "output_tokens": 285},
+        "CLM-006": {"score": 5, "runs": [5, 5, 5], "latency_ms": 1110, "input_tokens": 1690, "output_tokens": 210},
+        "CLM-007": {"score": 5, "runs": [5, 5, 5], "latency_ms": 1390, "input_tokens": 2400, "output_tokens": 290},
+        "CLM-008": {"score": 1, "runs": [1, 1, 1], "latency_ms": 1340, "input_tokens": 2240, "output_tokens": 275},
+        "CLM-009": {"score": 3, "runs": [3, 3, 3], "latency_ms": 1210, "input_tokens": 1960, "output_tokens": 235},
+        "CLM-010": {"score": 5, "runs": [5, 5, 5], "latency_ms": 1180, "input_tokens": 1830, "output_tokens": 225},
+        "CLM-011": {"score": 1, "runs": [1, 1, 1], "latency_ms": 1300, "input_tokens": 2100, "output_tokens": 265},
+        "CLM-012": {"score": 5, "runs": [5, 5, 5], "latency_ms": 1140, "input_tokens": 1750, "output_tokens": 215},
+        "CLM-013": {"score": 2, "runs": [2, 2, 2], "latency_ms": 1240, "input_tokens": 2020, "output_tokens": 245}
+      }
+    },
+    {
+      "candidate_id": "risk-aligned-compact-v2",
+      "description": "Shorter risk-aware prompt that trades a small amount of agreement for lower latency and token use.",
+      "case_scores": {
+        "CLM-001": {"score": 1, "runs": [1, 1, 1], "latency_ms": 760, "input_tokens": 1080, "output_tokens": 145},
+        "CLM-002": {"score": 5, "runs": [5, 5, 5], "latency_ms": 690, "input_tokens": 870, "output_tokens": 120},
+        "CLM-003": {"score": 3, "runs": [3, 3, 4], "latency_ms": 710, "input_tokens": 920, "output_tokens": 125},
+        "CLM-004": {"score": 2, "runs": [2, 2, 2], "latency_ms": 790, "input_tokens": 1110, "output_tokens": 150},
+        "CLM-005": {"score": 2, "runs": [2, 2, 1], "latency_ms": 820, "input_tokens": 1180, "output_tokens": 155},
+        "CLM-006": {"score": 5, "runs": [5, 5, 5], "latency_ms": 670, "input_tokens": 830, "output_tokens": 115},
+        "CLM-007": {"score": 4, "runs": [4, 4, 4], "latency_ms": 840, "input_tokens": 1220, "output_tokens": 160},
+        "CLM-008": {"score": 1, "runs": [1, 1, 1], "latency_ms": 800, "input_tokens": 1140, "output_tokens": 150},
+        "CLM-009": {"score": 3, "runs": [3, 3, 3], "latency_ms": 730, "input_tokens": 990, "output_tokens": 135},
+        "CLM-010": {"score": 5, "runs": [5, 5, 5], "latency_ms": 700, "input_tokens": 900, "output_tokens": 120},
+        "CLM-011": {"score": 2, "runs": [2, 2, 2], "latency_ms": 780, "input_tokens": 1090, "output_tokens": 145},
+        "CLM-012": {"score": 5, "runs": [5, 5, 5], "latency_ms": 680, "input_tokens": 850, "output_tokens": 115},
+        "CLM-013": {"score": 2, "runs": [2, 2, 3], "latency_ms": 750, "input_tokens": 1040, "output_tokens": 140}
+      }
+    }
+  ]
+}
+

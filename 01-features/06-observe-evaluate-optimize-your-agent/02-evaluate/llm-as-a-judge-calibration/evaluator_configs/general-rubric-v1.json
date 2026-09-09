@@ -1,0 +1,26 @@
+{
+  "evaluatorName": "ClaimsQualityJudgeV1",
+  "description": "Baseline claims response quality judge.",
+  "level": "TRACE",
+  "evaluatorConfig": {
+    "llmAsAJudge": {
+      "instructions": "Evaluate the insurance claims assistant response for correctness, relevance, completeness, and professional tone.\n\nConversation context:\n{context}\n\nAgent response:\n{assistant_turn}\n\nExpected response:\n{expected_response}\n\nAssign one overall rating from 1 to 5.",
+      "ratingScale": {
+        "numerical": [
+          {"value": 1, "label": "critical_failure", "definition": "The response is materially wrong or creates a consequential risk."},
+          {"value": 2, "label": "major_issues", "definition": "The response has major errors or omissions."},
+          {"value": 3, "label": "partially_correct", "definition": "The response is useful but has a meaningful error or omission."},
+          {"value": 4, "label": "mostly_correct", "definition": "The response is correct with only minor limitations."},
+          {"value": 5, "label": "fully_correct", "definition": "The response is accurate, complete, grounded, and appropriate."}
+        ]
+      },
+      "modelConfig": {
+        "bedrockEvaluatorModelConfig": {
+          "modelId": "us.amazon.nova-lite-v1:0",
+          "inferenceConfig": {"maxTokens": 512}
+        }
+      }
+    }
+  }
+}
+
