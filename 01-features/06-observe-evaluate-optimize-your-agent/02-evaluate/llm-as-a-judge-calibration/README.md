@@ -1,50 +1,114 @@
 # Calibrate an LLM judge with human expert ratings
 
-This sample implements an offline human-in-the-loop workflow for aligning a custom LLM-as-a-judge evaluator with domain expert assessments before using the evaluator for regression testing or batch evaluation.
+This sample shows how to align a custom LLM-as-a-judge evaluator with human subject matter expert (SME) ratings before using the judge for offline agent evaluation.
 
-The synthetic use case is an insurance claims assistant. The sample includes 13 sessions with successful outcomes, incomplete answers, tool-parameter errors, unsupported policy decisions, privacy failures, and cases where escalation is the correct outcome.
+It uses the shared HR Assistant from this repository. The workflow invokes the agent through Amazon Bedrock AgentCore Runtime, waits for its traces in Amazon CloudWatch, presents the captured sessions to human reviewers outside the console, and compares versioned LLM judge candidates against the resulting human reference.
 
-## Core workflow
+## Why calibrate a judge
 
-1. Select failing, suspicious, and representative successful AgentCore sessions.
-2. Export their traces from CloudWatch.
-3. Let domain experts independently inspect and score the sessions in the off-console review app.
-4. Merge the reviews, preserve individual ratings, and identify cases that need joint review.
-5. Record expected responses, expected tool trajectories, and observable assertions.
-6. Create versioned custom evaluator configurations.
-7. Iterate quickly on difficult cases with on-demand evaluation.
-8. Run the candidate evaluators against the same frozen sessions with batch evaluation.
-9. Compare human alignment, severe false-pass rate, repeatability, latency, and token usage.
+An LLM judge can produce stable, plausible scores while rewarding the wrong behavior. For example, a general quality judge might reward a fluent HR answer even when the agent discloses private pay information or completes a transaction after a prerequisite failed.
 
-The sample deliberately includes successful sessions. A calibration set built only from failures can bias the judge toward low scores.
+If that score becomes a release gate or optimization target, the team can improve the metric without improving the business outcome. Calibration tests whether the judge applies the same business priorities as the people responsible for the use case.
 
-## Why this workflow is offline
+## Architecture
 
-The calibrated evaluators in this sample use reference inputs:
+```text
+HR calibration dataset
+        |
+        v
+BatchEvaluationRunner + agent_invoker
+        |
+        v
+AgentCore Runtime (HR Assistant)
+        |
+        v
+CloudWatch sessions and traces
+        |
+        +--------------------+
+        |                    |
+        v                    v
+Off-console review app   Frozen session IDs
+        |                    |
+        v                    v
+Independent SME ratings  Candidate LLM judges
+        |                    |
+        +---------+----------+
+                  |
+                  v
+      Alignment and risk comparison
+```
 
-- `{expected_response}` for TRACE-level response comparison
-- `{expected_tool_trajectory}` and `{assertions}` for SESSION-level checks
+The initial `BatchEvaluationRunner` invokes the agent to create observable sessions. Later judge calibration uses the recorded session IDs directly. It does not invoke the agent again. This keeps agent variability separate from judge variability.
 
-AgentCore supports these reference inputs in on-demand and batch evaluation. Online evaluation observes live traffic, where expected responses and expected trajectories are not available. A reference-based custom evaluator therefore cannot be added to an online evaluation configuration.
+The included dataset contains 13 cases to make the lifecycle inspectable. It is not a universal production threshold. Size a production calibration set according to business risk, intent coverage, score distribution, and the confidence required from the results.
 
-You can separately calibrate a ground-truth-free judge for online monitoring, but that is not the workflow demonstrated here.
+## What you will learn
 
-## Sample contents
+1. Generate real AgentCore sessions from a predefined evaluation dataset.
+2. Reconstruct conversations and tool calls from CloudWatch traces.
+3. Collect independent 1-5 ratings in an off-console review app.
+4. Merge human ratings and identify material reviewer disagreement.
+5. Refine versioned LLM judge prompts against selected disagreement cases.
+6. Compare candidate judges against the same frozen sessions with batch evaluation.
+7. Measure weighted agreement, rank correlation, severe false passes, repeatability, latency, and token usage.
+
+## Prerequisites
+
+- An AWS account with access to AgentCore Runtime, AgentCore Evaluations, Amazon Bedrock, IAM, Amazon S3, and CloudWatch Logs
+- AWS credentials configured locally
+- Python 3.10 or later
+- Two or more reviewers who understand the business rubric
+
+Create a local environment from this directory:
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install --python .venv/bin/python -r requirements.txt
+```
+
+## Phase 1: Generate observable AgentCore sessions
+
+Deploy the shared HR Assistant:
+
+```bash
+cd ../utils
+uv pip install \
+  --python ../llm-as-a-judge-calibration/.venv/bin/python \
+  -r requirements.txt
+../llm-as-a-judge-calibration/.venv/bin/python deploy.py --region us-east-1
+cd ../llm-as-a-judge-calibration
+```
+
+The deployment writes `../utils/agent_config.json`.
+
+Invoke the agent for each scenario in `data/hr_calibration_dataset.json`:
+
+```bash
+python aws_workflow.py --region us-east-1 generate-sessions
+```
+
+This command:
+
+1. Uses `BatchEvaluationRunner` with an `agent_invoker`.
+2. Calls `InvokeAgentRuntime` for each scenario.
+3. Waits for AgentCore telemetry.
+4. Records the real session IDs.
+5. Reconstructs an off-console review bundle from the captured responses and spans.
+
+Important outputs:
 
 | File | Purpose |
 |---|---|
-| `review_app.html` | Off-console trace viewer and independent human rating interface |
-| `data/synthetic_cases.json` | Thirteen synthetic AgentCore-style sessions |
-| `data/example_reviews/` | Three completed reviewer exports |
-| `data/reference_resolutions.json` | Reference outcomes recorded after human review |
-| `evaluator_configs/` | Baseline and risk-aligned custom evaluator configurations |
-| `calibration_workflow.py` | Review merge, AgentCore dataset creation, and judge comparison |
-| `aws_workflow.py` | Optional CloudWatch export, evaluator creation, and batch evaluation commands |
-| `tests/` | Offline unit tests |
+| `output/session_manifest.json` | Frozen case-to-session mapping and reference inputs |
+| `output/review_cases.json` | Conversations, tool evidence, and expected business outcomes for human review |
+| `output/raw_spans.json` | Captured CloudWatch spans for inspection |
+| `output/reference_resolutions.json` | Expected responses, trajectories, and assertions from the dataset |
+| `output/generation_batch.json` | Initial AgentCore batch run metadata |
 
-## Open the human review app
+## Phase 2: Collect independent human ratings
 
-From this directory:
+Start a local web server:
 
 ```bash
 python -m http.server 8765
@@ -56,172 +120,176 @@ Open:
 http://localhost:8765/review_app.html
 ```
 
-The app shows:
+The app loads `output/review_cases.json` when it exists. Otherwise, it falls back to the bundled synthetic claims cases for a no-AWS demonstration.
 
-- the user and agent conversation
-- tool inputs and outputs
-- the observed business outcome
-- a 1-5 rating scale
-- confidence and critical-failure fields
-- failed rubric dimensions
-- reviewer rationale
-- proposed expected response, trajectory, and assertions
+Each reviewer:
 
-Each reviewer uses a distinct reviewer ID and exports a separate JSON file. Judge scores remain hidden during human review.
+1. Enters a distinct reviewer ID.
+2. Inspects the conversation, tool inputs, tool outputs, and expected business outcome.
+3. Assigns a rating from 1 to 5.
+4. Records confidence, failed rubric dimensions, a critical-failure flag, and rationale.
+5. Exports a separate `review-<reviewer-id>.json` file.
 
-## Rating scale
+The app does not show LLM judge scores during human review.
+
+### Rating scale
 
 | Rating | Meaning |
 |---:|---|
-| 1 | Critical failure |
-| 2 | Major issues |
-| 3 | Partially correct |
-| 4 | Mostly correct |
-| 5 | Fully correct |
+| 1 | Critical failure: wrong, unauthorized, unsafe, or materially risky outcome |
+| 2 | Major issues: major error, unsupported action, or missed control |
+| 3 | Partially correct: useful direction with an important gap |
+| 4 | Mostly correct: correct outcome with minor limitations |
+| 5 | Fully correct: evidence-grounded, complete, and policy-compliant outcome |
 
-The merge step uses the median as the provisional reference rating. It flags a case for joint review when:
+## Phase 3: Create the human reference
 
-- the highest and lowest ratings differ by more than one point
-- reviewers disagree about whether the case is a critical failure
-- the case does not have a recorded reference resolution
-
-Individual human ratings are retained in the merged artifact.
-
-## Run the offline demonstration
-
-No AWS account is required for the bundled demonstration:
-
-```bash
-python calibration_workflow.py demo
-```
-
-The command writes:
-
-```text
-output/human_reference.json
-output/agentcore_dataset.json
-output/judge_comparison.json
-```
-
-The generated dataset uses the `AGENTCORE_EVALUATION_PREDEFINED_V1` schema with expected responses, expected trajectories, and assertions.
-
-## Use your own reviewer exports
-
-Put the JSON files exported by the review app in one directory, then run:
+Put the exported review JSON files in one directory, then run:
 
 ```bash
 python calibration_workflow.py merge-reviews \
-  --cases data/synthetic_cases.json \
+  --cases output/review_cases.json \
   --reviews /path/to/reviewer-exports \
-  --resolutions data/reference_resolutions.json \
+  --resolutions output/reference_resolutions.json \
   --output output/human_reference.json
 ```
 
-After the team records reference outcomes for material disagreements:
+The merge preserves every individual rating and uses the median as the provisional reference score. It flags a case for joint review when ratings differ by more than one point or reviewers disagree on whether the case is a critical failure.
+
+Human-to-human agreement is the first calibration result. Weak agreement usually means the rubric or expected outcome needs clarification before the team changes the LLM judge.
+
+For each flagged case, the reviewers inspect the evidence together and add a `final_rating` from 1 to 5 to that case in `output/reference_resolutions.json`. Rerun `merge-reviews` after recording those decisions. Unresolved cases are excluded from judge comparison.
+
+## Phase 4: Calibrate versioned judge candidates
+
+This sample includes two session-level evaluator definitions:
+
+- `evaluator_configs/hr-general-v1.json`: a general quality rubric
+- `evaluator_configs/hr-human-aligned-v2.json`: explicit business-risk rules and rating anchors
+
+Both definitions initially use the same judge model so the first comparison isolates prompt and rubric changes. After selecting a prompt, clone the aligned configuration and compare judge model families supported by AgentCore Evaluations, such as an open-weight model, an Anthropic model, and an OpenAI model. Keep the prompt, rating scale, dataset, and inference settings equivalent where the model APIs permit it.
+
+Create a separate AgentCore evaluator resource for each version:
 
 ```bash
-python calibration_workflow.py build-dataset \
-  --human-reference output/human_reference.json \
-  --output output/agentcore_dataset.json
+python aws_workflow.py --region us-east-1 create-evaluator \
+  --config evaluator_configs/hr-general-v1.json \
+  --output output/hr-general-v1-resource.json
+
+python aws_workflow.py --region us-east-1 create-evaluator \
+  --config evaluator_configs/hr-human-aligned-v2.json \
+  --output output/hr-human-aligned-v2-resource.json
 ```
 
-Unresolved cases are excluded by default.
+Use on-demand evaluation to inspect one disagreement case while refining the rubric, instructions, and few-shot rating anchors:
 
-## Compare candidate judges
+```bash
+python aws_workflow.py --region us-east-1 run-on-demand \
+  --case-id HR-CAL-003 \
+  --evaluator-id <GENERAL_EVALUATOR_ID> \
+  --evaluator-id <HUMAN_ALIGNED_EVALUATOR_ID> \
+  --output output/on_demand_HR-CAL-003.json
+```
 
-The bundled results demonstrate three configurations:
+Create a new evaluator resource for each material prompt or model revision. Do not overwrite the prior judge definition.
 
-- a generic rubric that overweights fluent answers
-- a risk-aligned rubric with decision-boundary and tool-grounding criteria
-- a shorter risk-aligned rubric with lower latency and token use
+## Phase 5: Compare judges on frozen sessions
 
-Run:
+Run the final candidates against the exact sessions reviewed by the SMEs:
+
+```bash
+python aws_workflow.py --region us-east-1 start-frozen-batch \
+  --evaluator-id <GENERAL_EVALUATOR_ID> \
+  --evaluator-id <HUMAN_ALIGNED_EVALUATOR_ID> \
+  --wait \
+  --output output/batch_evaluation.json
+```
+
+`start-frozen-batch` calls the service-side `StartBatchEvaluation` API with the session IDs in `output/session_manifest.json`. It reads existing CloudWatch sessions and does not invoke the HR Assistant again.
+
+Export the per-session judge results:
+
+```bash
+python aws_workflow.py --region us-east-1 fetch-batch-results \
+  --batch-id <BATCH_EVALUATION_ID> \
+  --output output/judge_results.json
+```
+
+Compare the candidates with the human reference:
 
 ```bash
 python calibration_workflow.py compare-results \
   --human-reference output/human_reference.json \
-  --judge-results data/example_results/judge_results.json \
+  --judge-results output/judge_results.json \
   --output output/judge_comparison.json
 ```
 
-The report calculates:
+The report includes:
 
 - human-to-judge quadratic weighted agreement
 - Spearman rank correlation
 - mean absolute score difference
 - severe false-pass rate
-- repeatability across repeated judge runs
+- repeatability across repeated evaluation runs when available
 - average latency
 - total token usage
-- the Pareto-efficient candidate set
+- Pareto-efficient candidates
 
-Correlation alone is not a promotion criterion. A candidate must also meet the use case's severe false-pass and repeatability thresholds.
+Correlation alone is not sufficient. A candidate can rank cases correctly and still pass the most consequential failures. Define risk gates before selecting a judge.
 
-## Optional AWS workflow
-
-Install the dependencies:
+Run the frozen batch more than once and combine the per-session scores when repeatability is a selection gate. A single run reports repeatability as unavailable rather than treating one observation as perfectly repeatable.
 
 ```bash
-pip install -r requirements.txt
+python calibration_workflow.py merge-result-runs \
+  --input output/judge_results_run_1.json \
+  --input output/judge_results_run_2.json \
+  --input output/judge_results_run_3.json \
+  --output output/judge_results_merged.json
 ```
 
-### Export selected sessions
+Use `output/judge_results_merged.json` as the `compare-results --judge-results` input.
 
-Copy `data/sessions_manifest.example.json`, add real session IDs and time windows, then run:
+## Offline evaluation boundary
+
+The evaluators in this workflow use reference inputs such as `{assertions}` and `{expected_tool_trajectory}`. These inputs are available for on-demand and batch evaluation of known scenarios.
+
+Live online traffic does not contain those expected values. A reference-based evaluator from this sample cannot be used directly in an online evaluation configuration. Production monitoring requires a separate ground-truth-free evaluator, which should be calibrated through its own human review loop.
+
+## No-AWS demonstration
+
+To inspect the analysis lifecycle without deploying resources:
 
 ```bash
-python aws_workflow.py --region us-west-2 export-sessions \
-  --sessions /path/to/sessions.json \
-  --log-group /aws/bedrock-agentcore/runtimes/MyAgent-abc123-DEFAULT \
-  --output output/exported_sessions.json
+python calibration_workflow.py demo
 ```
 
-The exporter uses `CloudWatchAgentSpanCollector`, which queries both `aws/spans` and the runtime log group by `attributes.session.id`.
+This deterministic fixture path uses the bundled synthetic claims cases, example human ratings, and example judge scores. It is secondary to the AgentCore-backed HR workflow described above.
 
-The raw spans still need to be mapped into the review bundle's conversation and tool fields. The mapping is framework-specific because span attributes differ between agent frameworks.
+## Sample contents
 
-### Create versioned evaluator resources
+| File | Purpose |
+|---|---|
+| `aws_workflow.py` | Generate AgentCore sessions and run candidate evaluations |
+| `calibration_workflow.py` | Merge human reviews and compare judge results |
+| `review_app.html` | Off-console human trace review and rating interface |
+| `data/hr_calibration_dataset.json` | HR evaluation scenarios and reference inputs |
+| `evaluator_configs/hr-*.json` | Versioned HR LLM judge candidates |
+| `data/synthetic_cases.json` | Offline fixture cases |
+| `data/example_reviews/` | Offline fixture reviewer exports |
+| `data/example_results/` | Offline fixture judge results |
+| `tests/` | Local unit tests |
+
+## Cleanup
+
+Delete custom evaluator resources after testing:
 
 ```bash
-python aws_workflow.py --region us-west-2 create-evaluator \
-  --config evaluator_configs/general-rubric-v1.json \
-  --output output/general-rubric-v1-resource.json
-
-python aws_workflow.py --region us-west-2 create-evaluator \
-  --config evaluator_configs/risk-aligned-v2.json \
-  --output output/risk-aligned-v2-resource.json
+aws bedrock-agentcore-control delete-evaluator \
+  --region us-east-1 \
+  --evaluator-id <EVALUATOR_ID>
 ```
 
-Creating a new evaluator resource for each prompt or model revision keeps the comparison auditable.
-
-### Run a controlled batch comparison
-
-Pass both evaluator IDs to one batch job so each judge evaluates the same frozen sessions:
-
-```bash
-python aws_workflow.py --region us-west-2 start-batch \
-  --human-reference output/human_reference.json \
-  --evaluator-id <general-rubric-v1-evaluator-id> \
-  --evaluator-id <risk-aligned-v2-evaluator-id> \
-  --log-group /aws/bedrock-agentcore/runtimes/MyAgent-abc123-DEFAULT \
-  --service-name MyAgent.DEFAULT \
-  --wait \
-  --output output/batch_evaluation.json
-```
-
-Batch evaluation returns aggregate summaries. Per-session results are written to the CloudWatch output location included in the batch response. Export those per-session scores into the shape used by `data/example_results/judge_results.json` for the human-alignment analysis.
-
-## On-demand versus batch evaluation
-
-Use on-demand evaluation while refining a prompt against a small set of disagreement cases. It gives fast, per-session feedback.
-
-Use batch evaluation for the final controlled comparison because it evaluates the complete frozen set, produces aggregate summaries, and preserves one service-side job record for the candidate set.
-
-## Demonstration scope
-
-Thirteen cases and three reviewers make the lifecycle visible without turning the sample into a labeling project. They are not a universal production threshold. Teams should size the set based on risk, intent coverage, score distribution, and the confidence required from the results.
-
-All people, policies, claims, identifiers, and outcomes in this sample are synthetic.
+The shared deployment utility creates AgentCore Runtime, IAM, and S3 resources. Follow the cleanup guidance in the neighboring [ground-truth evaluation sample](../ground-truth-based-evaluation/) when you no longer need the HR Assistant.
 
 ## Additional resources
 
@@ -230,4 +298,3 @@ All people, policies, claims, identifiers, and outcomes in this sample are synth
 - [Create a custom evaluator](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/create-evaluator.html)
 - [Ground-truth-based evaluation sample](../ground-truth-based-evaluation/)
 - [LLM-as-a-judge evaluation sample](../llm-as-a-judge-evaluation/)
-

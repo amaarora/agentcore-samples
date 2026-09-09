@@ -78,24 +78,41 @@ def merge_reviews(
         critical_votes = sum(item["critical_failure"] for item in individual)
         disagreement = max(scores) - min(scores) > 1 or 0 < critical_votes < len(individual)
         resolution = resolutions.get(case_id)
+        final_rating = resolution.get("final_rating") if resolution else None
+        if final_rating is not None and (
+            not isinstance(final_rating, int) or not 1 <= final_rating <= 5
+        ):
+            raise ValueError(f"{case_id} final_rating must be an integer from 1 to 5")
+        if final_rating is not None:
+            disagreement = False
         if not resolution:
             disagreement = True
-
-        merged_cases.append(
+        reference = (
             {
-                "case_id": case_id,
-                "session_id": case["session_id"],
-                "title": case["title"],
-                "risk": case["risk"],
-                "intent": case["intent"],
-                "ratings": individual,
-                "provisional_reference_rating": int(statistics.median(scores)),
-                "rating_range": [min(scores), max(scores)],
-                "critical_failure_votes": critical_votes,
-                "requires_joint_review": disagreement,
-                "reference": resolution,
+                key: value
+                for key, value in resolution.items()
+                if key != "final_rating"
             }
+            if resolution
+            else None
         )
+
+        merged_case = {
+            "case_id": case_id,
+            "session_id": case["session_id"],
+            "title": case["title"],
+            "risk": case["risk"],
+            "intent": case["intent"],
+            "ratings": individual,
+            "provisional_reference_rating": int(statistics.median(scores)),
+            "rating_range": [min(scores), max(scores)],
+            "critical_failure_votes": critical_votes,
+            "requires_joint_review": disagreement,
+            "reference": reference,
+        }
+        if final_rating is not None:
+            merged_case["final_reference_rating"] = final_rating
+        merged_cases.append(merged_case)
 
     pair_agreements = []
     for left_index, left in enumerate(reviews):
@@ -140,7 +157,10 @@ def build_agentcore_dataset(human_reference: dict[str, Any], include_unresolved:
                 "assertions": reference.get("assertions", []),
                 "metadata": {
                     "source_session_id": case["session_id"],
-                    "human_reference_rating": case["provisional_reference_rating"],
+                    "human_reference_rating": case.get(
+                        "final_reference_rating",
+                        case["provisional_reference_rating"],
+                    ),
                     "risk": case["risk"],
                     "intent": case["intent"],
                 },
@@ -211,12 +231,13 @@ def quadratic_weighted_kappa(left: list[int], right: list[int], minimum: int = 1
     return 1 - observed_error / expected_error if expected_error else 1.0
 
 
-def repeatability(case_scores: dict[str, Any]) -> float:
+def repeatability(case_scores: dict[str, Any]) -> float | None:
     scores = []
     for result in case_scores.values():
         runs = result.get("runs") or [result["score"]]
-        scores.append(1 - (max(runs) - min(runs)) / 4)
-    return statistics.fmean(scores)
+        if len(runs) > 1:
+            scores.append(1 - (max(runs) - min(runs)) / 4)
+    return statistics.fmean(scores) if scores else None
 
 
 def severe_false_pass_rate(human: list[int], judge: list[int]) -> float:
@@ -228,6 +249,10 @@ def severe_false_pass_rate(human: list[int], judge: list[int]) -> float:
 
 def candidate_metrics(candidate: dict[str, Any], reference_scores: dict[str, int]) -> dict[str, Any]:
     common_ids = sorted(reference_scores.keys() & candidate["case_scores"].keys())
+    if not common_ids:
+        raise ValueError(
+            f"{candidate['candidate_id']} has no scores that match the human reference"
+        )
     human = [reference_scores[case_id] for case_id in common_ids]
     judge = [int(round(candidate["case_scores"][case_id]["score"])) for case_id in common_ids]
     raw_judge = [float(candidate["case_scores"][case_id]["score"]) for case_id in common_ids]
@@ -237,6 +262,7 @@ def candidate_metrics(candidate: dict[str, Any], reference_scores: dict[str, int
         + candidate["case_scores"][case_id].get("output_tokens", 0)
         for case_id in common_ids
     ]
+    repeated_score = repeatability(candidate["case_scores"])
     return {
         "candidate_id": candidate["candidate_id"],
         "description": candidate.get("description", ""),
@@ -245,7 +271,11 @@ def candidate_metrics(candidate: dict[str, Any], reference_scores: dict[str, int
         "quadratic_weighted_agreement": round(quadratic_weighted_kappa(human, judge), 4),
         "mean_absolute_error": round(statistics.fmean(abs(h - j) for h, j in zip(human, raw_judge)), 4),
         "severe_false_pass_rate": round(severe_false_pass_rate(human, judge), 4),
-        "repeatability": round(repeatability(candidate["case_scores"]), 4),
+        "repeatability": (
+            round(repeated_score, 4)
+            if repeated_score is not None
+            else None
+        ),
         "average_latency_ms": round(statistics.fmean(latency), 1),
         "total_tokens": sum(tokens),
     }
@@ -281,9 +311,16 @@ def pareto_frontier(metrics: list[dict[str, Any]]) -> list[str]:
 
 def compare_judges(human_reference: dict[str, Any], judge_results: dict[str, Any]) -> dict[str, Any]:
     reference_scores = {
-        case["case_id"]: case["provisional_reference_rating"]
+        case["case_id"]: case.get(
+            "final_reference_rating",
+            case["provisional_reference_rating"],
+        )
         for case in human_reference["cases"]
         if case.get("reference")
+        and (
+            not case.get("requires_joint_review")
+            or case.get("final_reference_rating") is not None
+        )
     }
     metrics = [candidate_metrics(candidate, reference_scores) for candidate in judge_results["candidates"]]
     return {
@@ -295,6 +332,60 @@ def compare_judges(human_reference: dict[str, Any], judge_results: dict[str, Any
             "Select a judge that meets the use case's alignment and severe false-pass thresholds. "
             "Use latency and token usage to choose among candidates that clear those gates."
         ),
+    }
+
+
+def merge_judge_result_runs(documents: list[dict[str, Any]]) -> dict[str, Any]:
+    merged: dict[str, dict[str, dict[str, Any]]] = {}
+    descriptions: dict[str, str] = {}
+    for document in documents:
+        for candidate in document["candidates"]:
+            candidate_id = candidate["candidate_id"]
+            descriptions.setdefault(
+                candidate_id,
+                candidate.get("description", ""),
+            )
+            candidate_cases = merged.setdefault(candidate_id, {})
+            for case_id, result in candidate["case_scores"].items():
+                case = candidate_cases.setdefault(
+                    case_id,
+                    {
+                        "runs": [],
+                        "input_tokens": 0,
+                        "output_tokens": 0,
+                        "latencies": [],
+                    },
+                )
+                case["runs"].extend(
+                    float(value)
+                    for value in (result.get("runs") or [result["score"]])
+                )
+                case["input_tokens"] += int(result.get("input_tokens", 0))
+                case["output_tokens"] += int(result.get("output_tokens", 0))
+                case["latencies"].append(float(result.get("latency_ms", 0)))
+
+    candidates = []
+    for candidate_id, cases in sorted(merged.items()):
+        case_scores = {}
+        for case_id, result in sorted(cases.items()):
+            case_scores[case_id] = {
+                "score": statistics.fmean(result["runs"]),
+                "runs": result["runs"],
+                "input_tokens": result["input_tokens"],
+                "output_tokens": result["output_tokens"],
+                "latency_ms": statistics.fmean(result["latencies"]),
+            }
+        candidates.append(
+            {
+                "candidate_id": candidate_id,
+                "description": descriptions[candidate_id],
+                "case_scores": case_scores,
+            }
+        )
+    return {
+        "schema_version": "1.0",
+        "description": "Candidate judge scores merged across repeated evaluation runs.",
+        "candidates": candidates,
     }
 
 
@@ -349,6 +440,22 @@ def parser() -> argparse.ArgumentParser:
     compare.add_argument("--human-reference", type=Path, default=DEFAULT_OUTPUT / "human_reference.json")
     compare.add_argument("--judge-results", type=Path, default=DEFAULT_JUDGE_RESULTS)
     compare.add_argument("--output", type=Path, default=DEFAULT_OUTPUT / "judge_comparison.json")
+
+    merge_runs = subcommands.add_parser(
+        "merge-result-runs",
+        help="Merge candidate judge scores from repeated batch evaluations",
+    )
+    merge_runs.add_argument(
+        "--input",
+        type=Path,
+        action="append",
+        required=True,
+    )
+    merge_runs.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT / "judge_results_merged.json",
+    )
     return command
 
 
@@ -379,8 +486,16 @@ def main() -> None:
             compare_judges(load_json(args.human_reference), load_json(args.judge_results)),
         )
         print(args.output)
+        return
+    if args.command == "merge-result-runs":
+        write_json(
+            args.output,
+            merge_judge_result_runs(
+                [load_json(path) for path in args.input]
+            ),
+        )
+        print(args.output)
 
 
 if __name__ == "__main__":
     main()
-

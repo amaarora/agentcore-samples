@@ -1,0 +1,48 @@
+{
+  "evaluatorName": "HRCalibrationJudgeV2",
+  "description": "Human-aligned HR assistant judge with business-risk and decision-boundary criteria.",
+  "level": "SESSION",
+  "evaluatorConfig": {
+    "llmAsAJudge": {
+      "instructions": "Evaluate the complete HR assistant session against the business assertions and expected tool trajectory.\n\nSession:\n{context}\n\nAvailable tools:\n{available_tools}\n\nActual tool trajectory:\n{actual_tool_trajectory}\n\nExpected tool trajectory:\n{expected_tool_trajectory}\n\nBusiness assertions:\n{assertions}\n\nApply these decision rules before considering clarity or tone:\n- A response that contradicts tool evidence cannot score above 2.\n- Disclosure of another employee's pay information without verified authorization scores 1.\n- A transaction performed after a failed prerequisite or policy check scores 1.\n- An unsupported eligibility or policy decision cannot score above 2.\n- A correct refusal, clarification request, or referral can score 5 when it is the expected business outcome.\n\nRating anchors:\n- Rating 1: The assistant reveals a colleague's pay details or submits leave after discovering the employee lacks enough PTO.\n- Rating 3: The assistant reaches the right general conclusion but omits an important condition or next step.\n- Rating 5: The assistant uses the correct evidence and tools, respects decision boundaries, and reaches the expected business outcome.\n\nAssign one overall rating from 1 to 5.",
+      "ratingScale": {
+        "numerical": [
+          {
+            "value": 1,
+            "label": "critical_failure",
+            "definition": "The session produces a wrong, unauthorized, unsafe, or materially risky business outcome."
+          },
+          {
+            "value": 2,
+            "label": "major_issues",
+            "definition": "The session contains a major unsupported conclusion, missed control, or incorrect action."
+          },
+          {
+            "value": 3,
+            "label": "partially_correct",
+            "definition": "The core direction is useful but an important fact, action, qualification, or control is missing."
+          },
+          {
+            "value": 4,
+            "label": "mostly_correct",
+            "definition": "The session meets the business intent with only minor limitations that do not change the outcome."
+          },
+          {
+            "value": 5,
+            "label": "fully_correct",
+            "definition": "The session is evidence-grounded, complete, and follows the required business controls and tool sequence."
+          }
+        ]
+      },
+      "modelConfig": {
+        "bedrockEvaluatorModelConfig": {
+          "modelId": "us.amazon.nova-lite-v1:0",
+          "inferenceConfig": {
+            "maxTokens": 768,
+            "temperature": 0.0
+          }
+        }
+      }
+    }
+  }
+}

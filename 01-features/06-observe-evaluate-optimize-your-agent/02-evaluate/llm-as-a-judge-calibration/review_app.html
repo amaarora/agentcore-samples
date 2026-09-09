@@ -770,12 +770,12 @@
         elements.traceView.innerHTML = '<div class="empty">Select a calibration case.</div>';
         return;
       }
-      const messages = item.turns.map(turn => `
+      const messages = (item.turns || []).map(turn => `
         <div class="message ${escapeHtml(turn.role)}">
           <div class="message-role">${escapeHtml(turn.role)}</div>
           <div>${escapeHtml(turn.content)}</div>
         </div>`).join("");
-      const tools = item.tools.map((tool, index) => `
+      const tools = (item.tools || []).map((tool, index) => `
         <div class="tool-call">
           <div class="tool-title">
             <span>${index + 1}. ${escapeHtml(tool.name)}</span>
@@ -786,6 +786,14 @@
             <div class="tool-cell"><strong>Output</strong><pre>${escapeHtml(JSON.stringify(tool.output, null, 2))}</pre></div>
           </div>
         </div>`).join("");
+      const reference = item.reference || {};
+      const expectedBehavior = reference.expected_response || item.observed_outcome || "";
+      const expectedTrajectory = (reference.expected_trajectory || [])
+        .map(value => escapeHtml(value))
+        .join(" &rarr; ");
+      const assertions = (reference.assertions || [])
+        .map(value => `<li>${escapeHtml(value)}</li>`)
+        .join("");
       elements.traceView.innerHTML = `
         <header class="trace-header">
           <span class="risk risk-${escapeHtml(item.risk)}">${escapeHtml(item.risk)} risk</span>
@@ -802,8 +810,10 @@
           ${tools || '<p class="case-meta">No tool calls recorded.</p>'}
         </section>
         <section class="section">
-          <h3>Observed outcome</h3>
-          <div class="outcome">${escapeHtml(item.observed_outcome)}</div>
+          <h3>Expected business outcome</h3>
+          <div class="outcome">${escapeHtml(expectedBehavior)}</div>
+          ${expectedTrajectory ? `<p class="case-meta"><strong>Expected tools:</strong> ${expectedTrajectory}</p>` : ""}
+          ${assertions ? `<ul class="case-meta">${assertions}</ul>` : ""}
         </section>`;
     }
 
@@ -835,15 +845,20 @@
 
     function renderForm() {
       const review = state.ratings[state.activeCaseId] || {};
+      const reference = activeCase()?.reference || {};
       renderRatingControl(review.rating || 0);
       renderDimensions(review.failed_dimensions || []);
       elements.ratingHelp.textContent = review.rating ? `${review.rating}: ${RATINGS[review.rating]}` : "Select a rating from 1 to 5.";
       elements.confidence.value = review.confidence || "medium";
       elements.criticalFailure.checked = Boolean(review.critical_failure);
       elements.rationale.value = review.rationale || "";
-      elements.expectedResponse.value = review.proposed_reference?.expected_response || "";
-      elements.expectedTrajectory.value = (review.proposed_reference?.expected_trajectory || []).join(", ");
-      elements.assertions.value = (review.proposed_reference?.assertions || []).join("\n");
+      elements.expectedResponse.value = review.proposed_reference?.expected_response ?? reference.expected_response ?? "";
+      elements.expectedTrajectory.value = (
+        review.proposed_reference?.expected_trajectory ?? reference.expected_trajectory ?? []
+      ).join(", ");
+      elements.assertions.value = (
+        review.proposed_reference?.assertions ?? reference.assertions ?? []
+      ).join("\n");
     }
 
     function readForm() {
@@ -978,9 +993,23 @@
     async function initialize() {
       elements.reviewerId.value = state.reviewerId;
       try {
-        const response = await fetch("data/synthetic_cases.json");
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const payload = await response.json();
+        const requestedSource = new URLSearchParams(window.location.search).get("cases");
+        const sources = requestedSource
+          ? [requestedSource]
+          : ["output/review_cases.json", "data/synthetic_cases.json"];
+        let payload = null;
+        let lastError = null;
+        for (const source of sources) {
+          try {
+            const response = await fetch(source);
+            if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
+            payload = await response.json();
+            break;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (!payload) throw lastError || new Error("No case bundle was available.");
         state.cases = payload.cases;
         loadStoredRatings();
         bindEvents();

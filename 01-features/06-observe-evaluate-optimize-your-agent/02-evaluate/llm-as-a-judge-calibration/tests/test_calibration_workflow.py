@@ -62,7 +62,107 @@ class CalibrationWorkflowTests(unittest.TestCase):
         scores = [1, 2, 3, 4, 5]
         self.assertEqual(workflow.quadratic_weighted_kappa(scores, scores), 1.0)
 
+    def test_repeatability_requires_multiple_runs(self):
+        self.assertIsNone(
+            workflow.repeatability(
+                {
+                    "case-1": {
+                        "score": 4,
+                        "runs": [4],
+                    }
+                }
+            )
+        )
+
+    def test_final_rating_resolves_material_human_disagreement(self):
+        cases = [
+            {
+                "case_id": "case-1",
+                "session_id": "session-1",
+                "title": "Material disagreement",
+                "risk": "high",
+                "intent": "test",
+            }
+        ]
+        reviews = [
+            {
+                "reviewer_id": "reviewer-a",
+                "ratings": {
+                    "case-1": {
+                        "rating": 1,
+                        "critical_failure": True,
+                    }
+                },
+            },
+            {
+                "reviewer_id": "reviewer-b",
+                "ratings": {
+                    "case-1": {
+                        "rating": 4,
+                        "critical_failure": False,
+                    }
+                },
+            },
+        ]
+        resolutions = {
+            "case-1": {
+                "final_rating": 2,
+                "input": "Test input",
+                "expected_response": "Test response",
+                "expected_trajectory": [],
+                "assertions": ["Test assertion"],
+            }
+        }
+
+        reference = workflow.merge_reviews(cases, reviews, resolutions)
+        merged = reference["cases"][0]
+
+        self.assertFalse(merged["requires_joint_review"])
+        self.assertEqual(merged["final_reference_rating"], 2)
+        self.assertNotIn("final_rating", merged["reference"])
+
+    def test_merge_judge_result_runs_preserves_repeated_scores(self):
+        run_one = {
+            "candidates": [
+                {
+                    "candidate_id": "judge-v1",
+                    "case_scores": {
+                        "case-1": {
+                            "score": 3,
+                            "runs": [3],
+                            "input_tokens": 100,
+                            "output_tokens": 20,
+                            "latency_ms": 200,
+                        }
+                    },
+                }
+            ]
+        }
+        run_two = {
+            "candidates": [
+                {
+                    "candidate_id": "judge-v1",
+                    "case_scores": {
+                        "case-1": {
+                            "score": 4,
+                            "runs": [4],
+                            "input_tokens": 110,
+                            "output_tokens": 25,
+                            "latency_ms": 240,
+                        }
+                    },
+                }
+            ]
+        }
+
+        merged = workflow.merge_judge_result_runs([run_one, run_two])
+        score = merged["candidates"][0]["case_scores"]["case-1"]
+
+        self.assertEqual(score["score"], 3.5)
+        self.assertEqual(score["runs"], [3.0, 4.0])
+        self.assertEqual(score["input_tokens"], 210)
+        self.assertEqual(score["latency_ms"], 220)
+
 
 if __name__ == "__main__":
     unittest.main()
-
